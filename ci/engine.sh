@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 abi=$1
-ndk="$ANDROID_HOME/ndk/27.2.12479018"
-if [[ ! -d $ndk ]]; then sdkmanager 'ndk;27.2.12479018'; fi
+ndk=$ANDROID_NDK_ROOT
 sudo apt-get update -qq
 sudo apt-get install -y libeigen3-dev ninja-build
 

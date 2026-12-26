@@ -3,6 +3,25 @@ on: [push, workflow_dispatch]
 permissions:
   contents: read
 jobs:
+  rules:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: cargo test --manifest-path core/Cargo.toml
+      - uses: actions/upload-artifact@v6
+        with:
+          name: rust-lock
+          path: core/Cargo.lock
+          retention-days: 2
+      - run: bash ci/rust.sh
+      - uses: actions/upload-artifact@v6
+        with:
+          name: native-rust
+          path: native/
+          retention-days: 2
   engine:
     runs-on: ubuntu-24.04
     timeout-minutes: 35
@@ -11,17 +30,22 @@ jobs:
       matrix:
         abi: [arm64-v8a, x86_64]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - uses: actions/cache@v4
+      - uses: actions/cache@v5
         id: cache
         with:
           path: native
           key: katago-${{ matrix.abi }}-${{ hashFiles('ci/engine.sh') }}
       - if: steps.cache.outputs.cache-hit != 'true'
-        run: bash ci/engine.sh ${{ matrix.abi }}
-      - uses: actions/upload-artifact@v4
+        shell: bash
+        run: |
+          bash ci/engine.sh ${{ matrix.abi }} 2>&1 | tee build.log || {
+            grep -iE 'error:|failed:|no such file|not found|CMake Error' build.log | tail -10 | sed 's/^/::error::/'
+            exit 1
+          }
+      - uses: actions/upload-artifact@v6
         with:
           name: native-${{ matrix.abi }}
           path: native/
