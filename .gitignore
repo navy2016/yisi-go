@@ -1,0 +1,14 @@
+/.aicode/
+/references/
+/artifacts/
+/.gradle/
+/.kotlin/
+/.idea/
+/local.properties
+*.jks
+*.keystore
+*.apk
+**/build/
+/core/target/
+/app/src/main/jniLibs/
+/app/src/main/assets/generated/
