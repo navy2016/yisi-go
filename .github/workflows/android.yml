@@ -10,12 +10,7 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - run: cargo test --manifest-path core/Cargo.toml
-      - uses: actions/upload-artifact@v6
-        with:
-          name: rust-lock
-          path: core/Cargo.lock
-          retention-days: 2
+      - run: cargo test --locked --manifest-path core/Cargo.toml
       - run: bash ci/rust.sh
       - uses: actions/upload-artifact@v6
         with:
@@ -51,3 +46,65 @@ jobs:
           path: native/
           if-no-files-found: error
           retention-days: 2
+  android:
+    needs: [engine, rules]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: native-*
+          merge-multiple: true
+          path: app/src/main
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          gradle-version: '8.11.1'
+      - name: Verify offline networks
+        shell: bash
+        run: |
+          bash ci/models.sh 2>&1 | tee models.log || { tail -10 models.log | sed 's/^/::error::/'; exit 1; }
+      - name: Compile, lint and check APK contents
+        shell: bash
+        run: |
+          gradle :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug 2>&1 | tee gradle.log || {
+            grep -E '^e:|^>|[Ee]rror:|^FAILURE|^\* What went wrong' gradle.log | tail -20 | sed 's/^/::error::/'
+            exit 1
+          }
+          apk=app/build/outputs/apk/debug/app-debug.apk
+          unzip -tq "$apk"
+          for abi in arm64-v8a x86_64; do
+            for lib in yisi katago; do unzip -Z1 "$apk" "lib/$abi/lib$lib.so"; done
+          done
+          for net in b10.txt.gz b18.bin.gz; do unzip -Z1 "$apk" "assets/generated/$net"; done
+          cp "$apk" YiSi-Go.apk
+          sha256sum YiSi-Go.apk > SHA256.txt
+      - name: Enable KVM on hosted runner
+        run: sudo chmod 666 /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          script: bash ci/device.sh
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: device-checks
+          path: checks/
+          retention-days: 7
+      - uses: actions/upload-artifact@v6
+        with:
+          name: YiSi-Go
+          path: |
+            YiSi-Go.apk
+            SHA256.txt
+          compression-level: 0
+          retention-days: 14
