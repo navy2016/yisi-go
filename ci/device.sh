@@ -9,6 +9,11 @@ adb shell am instrument -w "$pkg.test/androidx.test.runner.AndroidJUnitRunner" |
 adb logcat -d -s YiSi AndroidRuntime > checks/device.txt
 adb shell run-as "$pkg" cat cache/engine.log > checks/engine.txt || true
 if ! grep -q '^OK (' checks/test.txt; then
+  for name in trial-01 trial-04; do
+    if adb shell run-as "$pkg" test -f "files/$name-failure.png"; then
+      adb exec-out run-as "$pkg" cat "files/$name-failure.png" > "checks/$name-failure.png"
+    fi
+  done
   tail -24 checks/test.txt | sed 's/^/::error::/'
   tail -8 checks/engine.txt | sed 's/^/::error::/'
   exit 1

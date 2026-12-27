@@ -4,10 +4,12 @@ import android.content.Context
 import android.content.pm.ActivityInfo
 import android.graphics.Bitmap
 import android.graphics.Rect
+import android.os.Build
 import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.Window
 import android.widget.Button
 import android.widget.ScrollView
 import android.widget.TextView
@@ -97,20 +99,25 @@ class DeviceTest {
         fail("UI state timed out")
     }
 
-    private fun screenshot(name: String, landscape: Boolean, matches: (Bitmap) -> Boolean = { true }) {
-        val end = SystemClock.elapsedRealtime() + 6000
+    private fun screenshot(name: String, landscape: Boolean, window: Window? = null, mismatch: (Bitmap) -> String? = { null }) {
+        val end = SystemClock.elapsedRealtime() + 8000
+        var problem = "no bitmap"
         do {
             instrumentation.waitForIdleSync()
-            val image = checkNotNull(instrumentation.uiAutomation.takeScreenshot())
-            try {
-                if (landscape == (image.width > image.height) && matches(image)) {
-                    File(context.filesDir, "$name.png").outputStream().use { assertTrue(image.compress(Bitmap.CompressFormat.PNG, 100, it)) }
-                    return
+            val automation = instrumentation.uiAutomation
+            val image = if (window != null && Build.VERSION.SDK_INT >= 34) automation.takeScreenshot(window) else automation.takeScreenshot()
+            if (image != null) try {
+                val error = if (landscape == (image.width > image.height)) mismatch(image) else "unexpected orientation"
+                if (error == null || problem == "no bitmap" || SystemClock.elapsedRealtime() + 100 >= end) {
+                    val file = if (error == null) name else "$name-failure"
+                    File(context.filesDir, "$file.png").outputStream().use { assertTrue(image.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+                    if (error == null) return
                 }
+                problem = checkNotNull(error)
             } finally { image.recycle() }
             SystemClock.sleep(75)
         } while (SystemClock.elapsedRealtime() < end)
-        fail("$name screenshot did not show the expected frame")
+        fail("$name screenshot did not show the expected frame: $problem")
     }
 
     @Test fun landscapeTrialScrollAndSwitch() {
@@ -143,12 +150,27 @@ class DeviceTest {
             var responseScroll: ScrollView? = null
             fun trialScreenshot(name: String) {
                 val card = Rect()
+                val decor = Rect()
+                lateinit var window: Window
                 scenario.onActivity { activity ->
-                    card.set(bounds(tree(activity.window.decorView).single { it.contentDescription?.startsWith("变化A") == true }))
+                    window = activity.window
+                    decor.set(bounds(window.decorView))
+                    card.set(bounds(tree(window.decorView).single { it.contentDescription?.startsWith("变化A") == true }))
                 }
-                screenshot(name, true) { bitmap ->
-                    bitmap.getPixel(fixedBoard.left + 3, fixedBoard.centerY()) == 0xfff6ece2.toInt() &&
-                        bitmap.getPixel(card.right - card.width() / 25, card.top + card.width() / 38) == 0xfff4eae1.toInt()
+                screenshot(name, true, window) { bitmap ->
+                    if (bitmap.width != decor.width() || bitmap.height != decor.height()) {
+                        "bitmap ${bitmap.width}×${bitmap.height}, decor=$decor"
+                    } else {
+                        val backdrop = bitmap.getPixel(fixedBoard.left - decor.left + 8, fixedBoard.centerY() - decor.top)
+                        val x = card.right - decor.left - card.width() / 25
+                        val top = card.top - decor.top
+                        val expected = 0xfff4eae1.toInt()
+                        val start = top - card.width() / 18
+                        val end = top + card.width() / 8
+                        val firstFill = (start.coerceAtLeast(0) until end).firstOrNull { bitmap.getPixel(x, it) == expected }
+                        if (backdrop == 0xfff6ece2.toInt() && firstFill != null && kotlin.math.abs(firstFill - top) <= card.width() / 25) null
+                        else "board=${Integer.toHexString(backdrop)}, card=$card, fillStarts=$firstFill"
+                    }
                 }
             }
             scenario.onActivity { activity ->
