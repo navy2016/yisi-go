@@ -123,11 +123,14 @@ class DeviceTest {
     }
 
     @Test fun normalBoardStonesAreOpaque() {
-        val view = BoardView(context, false, {})
-        view.layout(0, 0, 400, 400)
-        val image = Bitmap.createBitmap(400, 400, Bitmap.Config.ARGB_8888)
-        view.display(Position(9, listOf(40)), 40, false, emptyList())
-        view.draw(Canvas(image))
+        lateinit var image: Bitmap
+        instrumentation.runOnMainSync {
+            val view = BoardView(context, false, {})
+            view.layout(0, 0, 400, 400)
+            image = Bitmap.createBitmap(400, 400, Bitmap.Config.ARGB_8888)
+            view.display(Position(9, listOf(40)), 40, false, emptyList())
+            view.draw(Canvas(image))
+        }
         val pixel = image.getPixel(200, 200)
         assertTrue(
             "stone center should be opaque black, got ${Integer.toHexString(pixel)}",
@@ -158,6 +161,9 @@ class DeviceTest {
                         views.any { it.isSelected }
                 }
                 val screenshotName = "branch-guide-$n"
+                val boardBounds = Rect()
+                val decorBounds = Rect()
+                lateinit var branchWindow: Window
                 scenario.onActivity { activity ->
                     val views = tree(activity.window.decorView)
                     val board = views.filterIsInstance<BoardView>().single()
@@ -165,35 +171,35 @@ class DeviceTest {
                     assertTrue(views.any { it is TextView && it.text == "变化推演" })
                     assertTrue(views.any { it is Button && it.text == "退一步" })
                     assertTrue(views.any { it is Button && it.text == "退出" && it.isEnabled })
-                    val decor = Rect(); assertTrue(activity.window.decorView.getGlobalVisibleRect(decor))
-                    val region = Rect(); assertTrue(board.getGlobalVisibleRect(region))
-                    val window = activity.window
-                    screenshot(screenshotName, true, window) { bitmap ->
-                        if (bitmap.width != decor.width() || bitmap.height != decor.height()) {
-                            "bitmap ${bitmap.width}×${bitmap.height}, decor=$decor"
-                        } else {
-                            var gold = 0
-                            var purple = 0
-                            val left = (region.left - decor.left).coerceAtLeast(0)
-                            val top = (region.top - decor.top).coerceAtLeast(0)
-                            val right = (region.right - decor.left).coerceAtMost(bitmap.width)
-                            val bottom = (region.bottom - decor.top).coerceAtMost(bitmap.height)
-                            var y = top
-                            while (y < bottom) {
-                                var x = left
-                                while (x < right) {
-                                    val color = bitmap.getPixel(x, y)
-                                    if (kotlin.math.abs(Color.red(color) - 231) <= 12 &&
-                                        kotlin.math.abs(Color.green(color) - 185) <= 12 &&
-                                        kotlin.math.abs(Color.blue(color) - 107) <= 12) gold++
-                                    if (Color.blue(color) > Color.red(color) + 20 && Color.red(color) > Color.green(color) + 15) purple++
-                                    x += 3
-                                }
-                                y += 3
+                    branchWindow = activity.window
+                    assertTrue(activity.window.decorView.getGlobalVisibleRect(decorBounds))
+                    assertTrue(board.getGlobalVisibleRect(boardBounds))
+                }
+                screenshot(screenshotName, true, branchWindow) { bitmap ->
+                    if (bitmap.width != decorBounds.width() || bitmap.height != decorBounds.height()) {
+                        "bitmap ${bitmap.width}×${bitmap.height}, decor=$decorBounds"
+                    } else {
+                        var gold = 0
+                        var purple = 0
+                        val left = (boardBounds.left - decorBounds.left).coerceAtLeast(0)
+                        val top = (boardBounds.top - decorBounds.top).coerceAtLeast(0)
+                        val right = (boardBounds.right - decorBounds.left).coerceAtMost(bitmap.width)
+                        val bottom = (boardBounds.bottom - decorBounds.top).coerceAtMost(bitmap.height)
+                        var y = top
+                        while (y < bottom) {
+                            var x = left
+                            while (x < right) {
+                                val color = bitmap.getPixel(x, y)
+                                if (kotlin.math.abs(Color.red(color) - 231) <= 12 &&
+                                    kotlin.math.abs(Color.green(color) - 185) <= 12 &&
+                                    kotlin.math.abs(Color.blue(color) - 107) <= 12) gold++
+                                if (Color.blue(color) > Color.red(color) + 20 && Color.red(color) > Color.green(color) + 15) purple++
+                                x += 3
                             }
-                            if (gold > 1000 && purple > 20) null
-                            else "native guide colors missing: gold=$gold purple=$purple region=$region"
+                            y += 3
                         }
+                        if (gold > 1000 && purple > 20) null
+                        else "native guide colors missing: gold=$gold purple=$purple region=$boardBounds"
                     }
                 }
                 assertEquals(opening, Game.restore(prefs).history)
@@ -337,7 +343,6 @@ class DeviceTest {
             await(scenario) { views -> views.first().width > views.first().height && views.any { it.contentDescription?.startsWith("变化A") == true } }
             await(scenario) { views -> views.firstOrNull { it.contentDescription?.startsWith("变化A") == true }?.performClick() == true }
             screenshot("landscape", true)
-            click("退出")
             click("确认落子")
             await(scenario) { views -> Game.restore(prefs).history.size == opening.size + 2 && views.any { it is TextView && it.text.endsWith("访问") } }
             val result = Game.restore(prefs)
