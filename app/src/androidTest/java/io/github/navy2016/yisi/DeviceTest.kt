@@ -97,12 +97,20 @@ class DeviceTest {
         fail("UI state timed out")
     }
 
-    private fun screenshot(name: String, landscape: Boolean) {
-        instrumentation.waitForIdleSync()
-        val image = checkNotNull(instrumentation.uiAutomation.takeScreenshot())
-        assertEquals(landscape, image.width > image.height)
-        File(context.filesDir, "$name.png").outputStream().use { assertTrue(image.compress(Bitmap.CompressFormat.PNG, 100, it)) }
-        image.recycle()
+    private fun screenshot(name: String, landscape: Boolean, matches: (Bitmap) -> Boolean = { true }) {
+        val end = SystemClock.elapsedRealtime() + 6000
+        do {
+            instrumentation.waitForIdleSync()
+            val image = checkNotNull(instrumentation.uiAutomation.takeScreenshot())
+            try {
+                if (landscape == (image.width > image.height) && matches(image)) {
+                    File(context.filesDir, "$name.png").outputStream().use { assertTrue(image.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+                    return
+                }
+            } finally { image.recycle() }
+            SystemClock.sleep(75)
+        } while (SystemClock.elapsedRealtime() < end)
+        fail("$name screenshot did not show the expected frame")
     }
 
     @Test fun landscapeTrialScrollAndSwitch() {
@@ -133,32 +141,47 @@ class DeviceTest {
             val fixedConfirm = Rect()
             var firstTrace = ""
             var responseScroll: ScrollView? = null
+            fun trialScreenshot(name: String) {
+                val card = Rect()
+                scenario.onActivity { activity ->
+                    card.set(bounds(tree(activity.window.decorView).single { it.contentDescription?.startsWith("变化A") == true }))
+                }
+                screenshot(name, true) { bitmap ->
+                    bitmap.getPixel(fixedBoard.left + 3, fixedBoard.centerY()) == 0xfff6ece2.toInt() &&
+                        bitmap.getPixel(card.right - card.width() / 25, card.top + card.width() / 38) == 0xfff4eae1.toInt()
+                }
+            }
             scenario.onActivity { activity ->
                 val views = tree(activity.window.decorView)
                 val board = views.filterIsInstance<BoardView>().single()
                 val confirm = views.filterIsInstance<Button>().single { it.text == "确认落子" }
                 fixedBoard.set(bounds(board))
                 fixedConfirm.set(bounds(confirm))
+                for (button in views.filterIsInstance<Button>()) {
+                    val visible = bounds(button)
+                    assertEquals(button.height, visible.height())
+                    assertEquals(button.width, visible.width())
+                }
                 firstTrace = board.contentDescription.toString()
                 assertTrue(firstTrace.contains("试走 G6，变化 "))
                 val first = views.single { it.contentDescription?.startsWith("变化A") == true }
                 assertTrue(first.isSelected)
-                assertTrue(first.getGlobalVisibleRect(Rect()))
+                assertTrue(bounds(first).height() < first.height)
                 responseScroll = views.filterIsInstance<ScrollView>().single { first in tree(it) }
                 assertEquals(0, checkNotNull(responseScroll).scrollY)
             }
-            screenshot("trial-01", true)
+            trialScreenshot("trial-01")
             scenario.onActivity { activity ->
                 val views = tree(activity.window.decorView)
                 val second = views.single { it.contentDescription?.startsWith("变化B") == true }
                 val scroll = checkNotNull(responseScroll)
                 scroll.scrollTo(0, second.bottom - scroll.height)
                 assertTrue(scroll.scrollY > 0)
-                assertTrue(second.getGlobalVisibleRect(Rect()))
+                assertEquals(second.height, bounds(second).height())
                 assertEquals(fixedBoard, bounds(views.filterIsInstance<BoardView>().single()))
                 assertEquals(fixedConfirm, bounds(views.filterIsInstance<Button>().single { it.text == "确认落子" }))
             }
-            screenshot("trial-04", true)
+            trialScreenshot("trial-04")
             scenario.onActivity { activity ->
                 val views = tree(activity.window.decorView)
                 val second = views.single { it.contentDescription?.startsWith("变化B") == true }

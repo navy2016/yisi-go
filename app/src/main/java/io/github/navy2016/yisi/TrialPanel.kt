@@ -88,9 +88,9 @@ internal class TrialPanel(activity: Activity, choose: (Int) -> Unit) : LinearLay
         gravity = Gravity.CENTER_VERTICAL
         if (bold) setTypeface(Typeface.DEFAULT, Typeface.BOLD)
     }
-    private fun LinearLayout.row() = LinearLayout(context).also {
+    private fun LinearLayout.row(top: Int = 0) = LinearLayout(context).also {
         it.gravity = Gravity.CENTER_VERTICAL
-        addView(it, MATCH_PARENT, WRAP_CONTENT)
+        addView(it, Params(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = px(top) })
     }
     private fun LinearLayout.text(value: String, size: Int, height: Int, color: Int = ink,
                                   bold: Boolean = false, weight: Float = 0f) {
@@ -157,9 +157,9 @@ internal class TrialPanel(activity: Activity, choose: (Int) -> Unit) : LinearLay
 
         leftButtons.removeAllViews()
         leftButtons.pill("虚手（跳过本手）", 54, enabled = played != PASS, click = pass)
-        leftButtons.row().apply {
-            pill("返回", 43, 8, weighted = true, click = cancel)
-            pill("认输", 43, 8, weighted = true, enabled = !game.reviewing, click = resign)
+        leftButtons.row(top = 8).apply {
+            pill("返回", 43, weighted = true, click = cancel)
+            pill("认输", 43, weighted = true, enabled = !game.reviewing, click = resign)
         }
 
         responses.removeAllViews()
@@ -205,9 +205,9 @@ internal class TrialPanel(activity: Activity, choose: (Int) -> Unit) : LinearLay
         rightButtons.removeAllViews()
         rightButtons.rule()
         rightButtons.pill("✦ AI 讲解这步", 54, 11, enabled = before != null && current != null, click = explain)
-        rightButtons.row().apply {
-            pill("换走法", 54, 16, weighted = true, click = cancel)
-            pill(if (played == PASS) "确认停着" else "确认落子", 54, 16, weighted = true, solid = true,
+        rightButtons.row(top = 16).apply {
+            pill("换走法", 54, weighted = true, click = cancel)
+            pill(if (played == PASS) "确认停着" else "确认落子", 54, weighted = true, solid = true,
                 enabled = !game.reviewing && !thinking && !failed, click = confirm)
         }
     }

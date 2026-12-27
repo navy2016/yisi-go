@@ -4,6 +4,7 @@ pkg=io.github.navy2016.yisi
 mkdir -p checks
 adb install -r YiSi-Go.apk
 adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+adb shell settings put secure immersive_mode_confirmations confirmed
 adb shell am instrument -w "$pkg.test/androidx.test.runner.AndroidJUnitRunner" | tee checks/test.txt
 adb logcat -d -s YiSi AndroidRuntime > checks/device.txt
 adb shell run-as "$pkg" cat cache/engine.log > checks/engine.txt || true
