@@ -289,7 +289,7 @@ internal class TrialPanel(activity: Activity, choose: (Int) -> Unit) : LinearLay
         val rate = if (optionBlack) option.rate else 1 - option.rate
         val lead = if (optionBlack) option.score else -option.score
         val who = if (opponentMetrics) "对方" else if (optionBlack) "黑" else "白"
-        val metrics = "$who胜率 ${decimal(rate * 100)}% · 目差 ${if (lead < 0) "−" else ""}${decimal(abs(lead))}"
+        val metrics = "${who}胜率 ${decimal(rate * 100)}% · 目差 ${if (lead < 0) "−" else ""}${decimal(abs(lead))}"
         val pv = option.pv.take(4)
         val card = column().apply {
             setPadding(px(9), px(7), px(9), px(7))

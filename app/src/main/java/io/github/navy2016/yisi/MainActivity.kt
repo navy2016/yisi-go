@@ -180,7 +180,7 @@ class MainActivity : Activity() {
         addView(it, Params(MATCH_PARENT, WRAP_CONTENT).apply { setMargins(dp(2), dp(4), dp(2), dp(4)) })
     }
 
-    private val showGuide get() = wide && game.n == 9 && (game.trial != null || game.branch != null)
+    private val showGuide get() = wide && (game.trial != null || game.branch != null)
 
     @Suppress("DEPRECATION")
     private fun layout() {
