@@ -82,7 +82,7 @@ jobs:
           for abi in arm64-v8a x86_64; do
             for lib in yisi katago; do unzip -Z1 "$apk" "lib/$abi/lib$lib.so"; done
           done
-          for net in b10.txt.gz b18.bin.gz; do unzip -Z1 "$apk" "assets/generated/$net"; done
+          for net in b10.txt b18.bin; do unzip -Z1 "$apk" "assets/generated/$net"; done
           cp "$apk" YiSi-Go.apk
           sha256sum YiSi-Go.apk > SHA256.txt
       - name: Enable KVM on hosted runner

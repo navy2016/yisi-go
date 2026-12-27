@@ -22,9 +22,9 @@ fun lead(value: Double) = when {
 }
 
 enum class Level(val title: String, val model: String, val visits: Int) {
-    START("入门", "b10.txt.gz", 12),
-    STUDY("进阶", "b10.txt.gz", 36),
-    MATCH("挑战", "b18.bin.gz", 96)
+    START("入门", "b10.txt", 12),
+    STUDY("进阶", "b10.txt", 36),
+    MATCH("挑战", "b18.bin", 96)
 }
 
 object Rules {
