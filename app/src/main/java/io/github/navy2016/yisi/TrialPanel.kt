@@ -5,6 +5,7 @@ import android.content.res.ColorStateList
 import android.graphics.Point
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.InsetDrawable
 import android.graphics.drawable.RippleDrawable
 import android.graphics.drawable.StateListDrawable
 import android.os.Build
@@ -42,7 +43,7 @@ internal class TrialPanel(activity: Activity, choose: (Int) -> Unit) : LinearLay
     init {
         orientation = LinearLayout.HORIZONTAL
         val left = column().apply {
-            setPadding(px(11), px(10), px(11), px(11))
+            setPadding(px(11), px(10), px(11), px(5))
             addView(scrolling(info), Params(MATCH_PARENT, 0, 1f))
             addView(leftButtons, Params(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = px(10) })
         }
@@ -59,7 +60,7 @@ internal class TrialPanel(activity: Activity, choose: (Int) -> Unit) : LinearLay
             })
         }
         val right = column().apply {
-            setPadding(px(14), 0, px(14), px(16))
+            setPadding(px(14), 0, px(14), px(14))
             addView(scroll, Params(MATCH_PARENT, 0, 1f))
             addView(rightButtons, Params(MATCH_PARENT, WRAP_CONTENT))
         }
@@ -117,8 +118,9 @@ internal class TrialPanel(activity: Activity, choose: (Int) -> Unit) : LinearLay
             minimumHeight = maxOf(px(height), (48 * resources.displayMetrics.density).roundToInt())
             minHeight = 0
             setPadding(px(3), 0, px(3), 0)
-            background = RippleDrawable(ColorStateList.valueOf(0x228c603e),
-                shape(if (solid) brown else paper, 28, if (solid) null else border), null)
+            val inset = minimumHeight - px(height)
+            background = InsetDrawable(RippleDrawable(ColorStateList.valueOf(0x228c603e),
+                shape(if (solid) brown else paper, 28, if (solid) null else border), null), 0, inset / 2, 0, inset - inset / 2)
             stateListAnimator = null
             setOnClickListener { click() }
         }
@@ -150,14 +152,14 @@ internal class TrialPanel(activity: Activity, choose: (Int) -> Unit) : LinearLay
             }
         }
         info.rule(top = 7)
-        info.text("走法记录", 15, 41, muted)
+        info.text("走法记录", 15, 38, muted)
         if (base.isNotEmpty()) info.text(base.mapIndexed { i, p ->
             "${i + 1}. ${if (i % 2 == 0) "黑" else "白"} ${label(game.n, p)}"
         }.joinToString("\n"), 14, 0, muted)
 
         leftButtons.removeAllViews()
         leftButtons.pill("虚手（跳过本手）", 54, enabled = played != PASS, click = pass)
-        leftButtons.row(top = 8).apply {
+        leftButtons.row().apply {
             pill("返回", 43, weighted = true, click = cancel)
             pill("认输", 43, weighted = true, enabled = !game.reviewing, click = resign)
         }
@@ -204,8 +206,8 @@ internal class TrialPanel(activity: Activity, choose: (Int) -> Unit) : LinearLay
 
         rightButtons.removeAllViews()
         rightButtons.rule()
-        rightButtons.pill("✦ AI 讲解这步", 54, 11, enabled = before != null && current != null, click = explain)
-        rightButtons.row(top = 16).apply {
+        rightButtons.pill("✦ AI 讲解这步", 54, 9, enabled = before != null && current != null, click = explain)
+        rightButtons.row(top = 14).apply {
             pill("换走法", 54, weighted = true, click = cancel)
             pill(if (played == PASS) "确认停着" else "确认落子", 54, weighted = true, solid = true,
                 enabled = !game.reviewing && !thinking && !failed, click = confirm)

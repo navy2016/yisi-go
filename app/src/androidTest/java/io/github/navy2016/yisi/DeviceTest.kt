@@ -179,6 +179,8 @@ class DeviceTest {
                 val confirm = views.filterIsInstance<Button>().single { it.text == "确认落子" }
                 fixedBoard.set(bounds(board))
                 fixedConfirm.set(bounds(confirm))
+                val record = views.filterIsInstance<TextView>().single { it.text == "走法记录" }
+                assertEquals(record.height, bounds(record).height())
                 for (button in views.filterIsInstance<Button>()) {
                     val visible = bounds(button)
                     assertEquals(button.height, visible.height())
