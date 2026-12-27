@@ -77,7 +77,7 @@ class MainActivity : Activity() {
     private fun choose(p: Int) {
         val g = game
         if (g.resigned && !g.reviewing) { toast("本局已认输，请开始新局"); return }
-        if (g.branch != null && guide == null) { toast("先退出变化，再选择落点"); return }
+        if (g.branch != null && g.trial == null) { toast("先退出变化，再选择落点"); return }
         if (g.trial == null && g.position.over) {
             if (!g.counted) { g.toggleDead(p); g.save(prefs); render() }
             return
@@ -180,7 +180,7 @@ class MainActivity : Activity() {
         addView(it, Params(MATCH_PARENT, WRAP_CONTENT).apply { setMargins(dp(2), dp(4), dp(2), dp(4)) })
     }
 
-    private val showGuide get() = wide && game.n == 9 && game.trial != null
+    private val showGuide get() = wide && game.n == 9 && (game.trial != null || game.branch != null)
 
     @Suppress("DEPRECATION")
     private fun layout() {
@@ -386,29 +386,60 @@ class MainActivity : Activity() {
 
     private fun renderGuide(panel: TrialPanel) {
         val g = game
-        val trial = checkNotNull(g.trial)
-        val line = g.line
-        val before = g.analyses.get(g.base)
-        val current = g.analyses.get(line)
-        val position = g.position
+        val base = g.base
+        val committedLast = base.lastOrNull() ?: PASS
+        val trial = g.trial
+        if (trial != null) {
+            val line = g.line
+            val before = g.analyses.get(base)
+            val current = g.analyses.get(line)
+            val options = current?.lines.orEmpty().filter { option ->
+                option.pv.isNotEmpty() && Position(g.n, line + option.pv.take(4)).error == null
+            }.take(3)
+            val selected = g.branch?.takeIf { it in options } ?: options.firstOrNull()
+            panel.board.display(g.position, trial, true, selected?.pv.orEmpty().take(4),
+                line.size % 2 == 0, committedLast)
+            panel.renderTrial(g, before, current, options, selected, thinking, failed, online,
+                pass = { choose(PASS) },
+                cancel = { seek(g.cursor) },
+                resign = {
+                    AlertDialog.Builder(this).setTitle("确认认输？").setMessage("认输将结束本局，棋谱会保留。")
+                        .setNegativeButton("取消", null).setPositiveButton("认输") { _, _ -> g.resign(); update() }.show()
+                },
+                select = { option ->
+                    g.branch = option
+                    g.depth = minOf(option.pv.size, 4)
+                    panel.board.display(g.position, trial, true, option.pv.take(4),
+                        line.size % 2 == 0, committedLast)
+                },
+                confirm = { g.play(trial); update() },
+                explain = { if (before != null && current != null) explain(review(g.n, line, before, current), current) },
+                retry = ::update)
+            return
+        }
+        val variation = checkNotNull(g.branch)
+        val pv = variation.pv.ifEmpty { listOf(variation.move) }
+        val depth = g.depth.coerceIn(0, pv.size)
+        val visible = pv.take(depth)
+        val shown = Position(g.n, base + visible)
+        if (shown.error != null) {
+            g.branch = null
+            toast("该变化已终局或不符合当前规则")
+            render()
+            return
+        }
+        val current = g.analyses.get(base)
         val options = current?.lines.orEmpty().filter { option ->
-            option.pv.isNotEmpty() && Position(g.n, line + option.pv.take(4)).error == null
+            option.pv.isNotEmpty() && Position(g.n, base + option.pv.first()).error == null
         }.take(3)
-        val selected = g.branch?.takeIf { it in options } ?: options.firstOrNull()
-        fun showTrace(option: Variation?) = panel.board.display(position, trial, true, option?.pv.orEmpty().take(4),
-            line.size % 2 == 0, g.base.lastOrNull() ?: PASS)
-        showTrace(selected)
-        panel.render(g, before, current, options, selected, thinking, failed, online,
-            pass = { choose(PASS) },
-            cancel = { seek(g.cursor) },
-            resign = {
-                AlertDialog.Builder(this).setTitle("确认认输？").setMessage("认输将结束本局，棋谱会保留。")
-                    .setNegativeButton("取消", null).setPositiveButton("认输") { _, _ -> g.resign(); update() }.show()
-            },
-            select = { g.branch = it; g.depth = minOf(it.pv.size, 4); showTrace(it) },
-            confirm = { g.play(trial); update() },
-            explain = { if (before != null && current != null) explain(review(g.n, line, before, current), current) },
-            retry = ::update)
+        val selected = variation.takeIf { it in options } ?: variation
+        panel.board.display(shown, committedLast, false, visible,
+            base.size % 2 == 0, committedLast, branch = true)
+        panel.renderBranch(g, current, options, selected, failed, online,
+            back = { g.depth = (g.depth - 1).coerceAtLeast(0); render() },
+            forward = { g.depth = (g.depth + 1).coerceAtMost(pv.size); render() },
+            select = { option -> g.branch = option; g.depth = option.pv.size; render() },
+            exit = { g.branch = null; g.depth = 0; render() })
     }
 
     private fun newGame() {

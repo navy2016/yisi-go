@@ -3,6 +3,8 @@ package io.github.navy2016.yisi
 import android.content.Context
 import android.content.pm.ActivityInfo
 import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.Rect
 import android.os.Build
 import android.os.SystemClock
@@ -118,6 +120,93 @@ class DeviceTest {
             SystemClock.sleep(75)
         } while (SystemClock.elapsedRealtime() < end)
         fail("$name screenshot did not show the expected frame: $problem")
+    }
+
+    @Test fun normalBoardStonesAreOpaque() {
+        val view = BoardView(context, false, {})
+        view.layout(0, 0, 400, 400)
+        val image = Bitmap.createBitmap(400, 400, Bitmap.Config.ARGB_8888)
+        view.display(Position(9, listOf(40)), 40, false, emptyList())
+        view.draw(Canvas(image))
+        val pixel = image.getPixel(200, 200)
+        assertTrue(
+            "stone center should be opaque black, got ${Integer.toHexString(pixel)}",
+            Color.alpha(pixel) == 255 && Color.red(pixel) < 100 && Color.green(pixel) < 100 && Color.blue(pixel) < 100
+        )
+        image.recycle()
+    }
+
+    @Test fun landscapeBranchUsesGuideBoard() {
+        val prefs = context.getSharedPreferences("game", Context.MODE_PRIVATE)
+        val opening = listOf(point(9, "E5"), point(9, "C5"))
+        Game(9, true, Level.STUDY, opening).save(prefs)
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { it.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE }
+            await(scenario) { it.first().width > it.first().height }
+            await(scenario) { views ->
+                views.any { it is Button && it.text == "查看后续变化" && it.isEnabled }
+            }
+            scenario.onActivity { activity ->
+                val views = tree(activity.window.decorView)
+                assertTrue(views.filterIsInstance<Button>().single { it.text == "查看后续变化" }.performClick())
+            }
+            await(scenario) { views ->
+                views.any { it is Button && it.text == "退出" && it.isEnabled } &&
+                    views.any { it.contentDescription?.startsWith("变化A") == true } &&
+                    views.any { it.isSelected == true }
+            }
+            scenario.onActivity { activity ->
+                val views = tree(activity.window.decorView)
+                val board = views.filterIsInstance<BoardView>().single()
+                assertTrue(board.contentDescription.toString().contains("变化 "))
+                assertTrue(views.any { it is TextView && it.text == "变化推演" })
+                assertTrue(views.any { it is Button && it.text == "退一步" && it.isEnabled })
+                assertTrue(views.any { it is Button && it.text == "退出" && it.isEnabled })
+            }
+            scenario.onActivity { activity ->
+                val views = tree(activity.window.decorView)
+                val board = views.filterIsInstance<BoardView>().single()
+                val decor = Rect(); assertTrue(activity.window.decorView.getGlobalVisibleRect(decor))
+                val region = Rect(); assertTrue(board.getGlobalVisibleRect(region))
+                val window = activity.window
+                screenshot("branch-guide", true, window) { bitmap ->
+                    if (bitmap.width != decor.width() || bitmap.height != decor.height()) {
+                        "bitmap ${bitmap.width}×${bitmap.height}, decor=$decor"
+                    } else {
+                        var gold = 0
+                        var purple = 0
+                        val left = (region.left - decor.left).coerceAtLeast(0)
+                        val top = (region.top - decor.top).coerceAtLeast(0)
+                        val right = (region.right - decor.left).coerceAtMost(bitmap.width)
+                        val bottom = (region.bottom - decor.top).coerceAtMost(bitmap.height)
+                        var y = top
+                        while (y < bottom) {
+                            var x = left
+                            while (x < right) {
+                                val color = bitmap.getPixel(x, y)
+                                if (kotlin.math.abs(Color.red(color) - 231) <= 12 &&
+                                    kotlin.math.abs(Color.green(color) - 185) <= 12 &&
+                                    kotlin.math.abs(Color.blue(color) - 107) <= 12) gold++
+                                if (Color.blue(color) > Color.red(color) + 20 && Color.red(color) > Color.green(color) + 15) purple++
+                                x += 3
+                            }
+                            y += 3
+                        }
+                        if (gold > 1000 && purple > 20) null
+                        else "native guide colors missing: gold=$gold purple=$purple region=$region"
+                    }
+                }
+            }
+            assertEquals(opening, Game.restore(prefs).history)
+            scenario.onActivity { activity ->
+                val views = tree(activity.window.decorView)
+                assertTrue(views.filterIsInstance<Button>().single { it.text == "退出" }.performClick())
+            }
+            await(scenario) { views -> views.none { it is Button && it.text == "退出" } }
+            assertEquals(opening, Game.restore(prefs).history)
+            scenario.onActivity { it.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT }
+            await(scenario) { it.first().height > it.first().width }
+        }
     }
 
     @Test fun landscapeTrialScrollAndSwitch() {

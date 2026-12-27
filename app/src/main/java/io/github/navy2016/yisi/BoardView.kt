@@ -32,7 +32,7 @@ class BoardView(context: Context, private val guide: Boolean, private val choose
     }
 
     fun display(position: Position, lastPoint: Int, trial: Boolean, sequence: List<Int>,
-                nextBlack: Boolean = false, committedLast: Int = lastPoint) {
+                nextBlack: Boolean = false, committedLast: Int = lastPoint, branch: Boolean = false) {
         if (position.n != pos.n) { resetZoom(); cursor = -1 }
         pos = position
         last = lastPoint
@@ -43,8 +43,12 @@ class BoardView(context: Context, private val guide: Boolean, private val choose
         committed = committedLast
         contentDescription = buildString {
             append("${pos.n}路棋盘，双指缩放，长按复位，方向键选择交叉点")
-            if (trial || last != PASS) append("，${if (trial) "试走" else "末手"} ${label(pos.n, last)}")
-            if (guide && trace.isNotEmpty()) append("，变化 ${trace.joinToString("、") { label(pos.n, it) }}")
+            if (branch) {
+                if (trace.isNotEmpty()) append("，变化 ${trace.joinToString("、") { label(pos.n, it) }}")
+            } else {
+                if (trial || last != PASS) append("，${if (trial) "试走" else "末手"} ${label(pos.n, last)}")
+                if (guide && trace.isNotEmpty()) append("，变化 ${trace.joinToString("、") { label(pos.n, it) }}")
+            }
         }
         invalidate()
     }
@@ -122,9 +126,11 @@ class BoardView(context: Context, private val guide: Boolean, private val choose
             val stone = pos.stone(p)
             if (stone != 0) {
                 val black = stone == 1
+                paint.alpha = 255
                 if (!guide) {
                     paint.color = 0x450f0802
                     canvas.drawCircle(x + .05f * r, y + .11f * r, r, paint)
+                    paint.alpha = 255
                 }
                 val colors = when {
                     guide && black -> intArrayOf(0xff29282a.toInt(), 0xff18181a.toInt(), 0xff141416.toInt())
