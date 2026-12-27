@@ -5,19 +5,23 @@ import android.graphics.*
 import android.view.*
 import kotlin.math.*
 
-class BoardView(context: Context, private val choose: (Int) -> Unit) : View(context) {
+class BoardView(context: Context, private val guide: Boolean, private val choose: (Int) -> Unit) : View(context) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
     private val density = resources.displayMetrics.density
     private var pos = Position(19, emptyList())
     private var last = PASS
     private var pending = false
     private var marks = emptyMap<Int, Int>()
+    private var trace = emptyList<Int>()
+    private var blackToMove = false
+    private var committed = PASS
+    private val purple = 0xff7b40e8.toInt()
     private var zoom = 1f
     private var dx = 0f
     private var dy = 0f
     private var cursor = -1
-    private val side get() = min(width, height).toFloat() - 4 * density
-    private val step get() = side / (pos.n + 1.25f)
+    private val side get() = min(width, height).toFloat().let { if (guide) it * (472f / 490) else it - 4 * density }
+    private val step get() = if (guide) side * (433f / 472) / (pos.n - 1) else side / (pos.n + 1.25f)
     private val center get() = (pos.n - 1) / 2f
     private fun axis(i: Int) = (i - center) * step
 
@@ -27,14 +31,21 @@ class BoardView(context: Context, private val choose: (Int) -> Unit) : View(cont
         setOnLongClickListener { resetZoom(); true }
     }
 
-    fun display(position: Position, lastPoint: Int, trial: Boolean, sequence: Map<Int, Int>) {
+    fun display(position: Position, lastPoint: Int, trial: Boolean, sequence: List<Int>,
+                nextBlack: Boolean = false, committedLast: Int = lastPoint) {
         if (position.n != pos.n) { resetZoom(); cursor = -1 }
         pos = position
         last = lastPoint
         pending = trial
-        marks = sequence
-        contentDescription = "${pos.n}路棋盘，双指缩放，长按复位，方向键选择交叉点" +
-            if (last == PASS) "" else "，${if (trial) "试走" else "末手"} ${coord(pos.n, last)}"
+        marks = if (guide) emptyMap() else sequence.mapIndexed { i, p -> p to i + 1 }.toMap()
+        trace = sequence
+        blackToMove = nextBlack
+        committed = committedLast
+        contentDescription = buildString {
+            append("${pos.n}路棋盘，双指缩放，长按复位，方向键选择交叉点")
+            if (trial || last != PASS) append("，${if (trial) "试走" else "末手"} ${label(pos.n, last)}")
+            if (guide && trace.isNotEmpty()) append("，变化 ${trace.joinToString("、") { label(pos.n, it) }}")
+        }
         invalidate()
     }
 
@@ -57,16 +68,17 @@ class BoardView(context: Context, private val choose: (Int) -> Unit) : View(cont
         canvas.save()
         canvas.translate(width / 2f, height / 2f)
         val rect = RectF(-half, -half, half, half)
-        val radius = density * 12
+        val radius = if (guide) side * (14f / 472) else density * 12
         canvas.clipPath(Path().apply { addRoundRect(rect, radius, radius, Path.Direction.CW) })
         canvas.translate(dx, dy)
         canvas.scale(zoom, zoom)
         paint.style = Paint.Style.FILL
-        paint.shader = LinearGradient(-half, -half, half, half, intArrayOf(0xffedbe80.toInt(), 0xffffd99a.toInt(), 0xffe3aa69.toInt()), null, Shader.TileMode.CLAMP)
+        if (guide) paint.color = 0xffe7b96b.toInt()
+        else paint.shader = LinearGradient(-half, -half, half, half, intArrayOf(0xffedbe80.toInt(), 0xffffd99a.toInt(), 0xffe3aa69.toInt()), null, Shader.TileMode.CLAMP)
         canvas.drawRect(rect, paint)
         paint.shader = null
         paint.style = Paint.Style.STROKE
-        for (i in 0..150) {
+        if (!guide) for (i in 0..150) {
             val x = side * (i / 150f - 0.5f)
             paint.color = if (i % 4 == 0) 0x0c814414 else 0x12ffffff
             paint.strokeWidth = side * (0.0009f + (i % 5) * 0.0003f)
@@ -76,8 +88,8 @@ class BoardView(context: Context, private val choose: (Int) -> Unit) : View(cont
                     x - side * 0.018f * cos(i * 0.14f), half / 3, x, half)
             }, paint)
         }
-        paint.color = 0xff67421e.toInt()
-        paint.strokeWidth = max(1f, s * 0.026f)
+        paint.color = if (guide) 0xff624315.toInt() else 0xff67421e.toInt()
+        paint.strokeWidth = max(1f, if (guide) side * (1.15f / 472) else s * 0.026f)
         for (i in 0 until pos.n) {
             val a = axis(i)
             canvas.drawLine(-end, a, end, a, paint)
@@ -86,32 +98,40 @@ class BoardView(context: Context, private val choose: (Int) -> Unit) : View(cont
         paint.strokeWidth *= 1.8f
         canvas.drawRect(-end, -end, end, end, paint)
         paint.style = Paint.Style.FILL
-        paint.textSize = min(s * 0.52f, density * 12.5f)
+        if (guide) paint.color = 0xff795622.toInt()
+        paint.textSize = min(s * 0.52f, if (guide) side * (15f / 472) else density * 12.5f)
         for (i in 0 until pos.n) {
             val a = axis(i)
             for (dir in listOf(-1, 1)) {
-                val b = dir * (end + s * 0.65f)
+                val b = dir * (end + if (guide) side * (10f / 472) else s * 0.65f)
                 canvas.drawText(LETTERS[i].toString(), a, b + paint.textSize * .34f, paint)
                 canvas.drawText((pos.n - i).toString(), b, a + paint.textSize * .34f, paint)
             }
         }
+        if (guide) paint.color = 0xff50320f.toInt()
         val star = if (pos.n == 9) 2 else 3
         val stars = intArrayOf(star, pos.n / 2, pos.n - 1 - star)
         for (i in stars) for (j in stars) {
             if (pos.n == 19 || (i == pos.n / 2) == (j == pos.n / 2))
                 canvas.drawCircle(axis(i), axis(j), s * .094f, paint)
         }
-        val r = s * .475f
+        val r = s * (if (guide) .46f else .475f)
         for (p in 0 until pos.n * pos.n) {
             val x = axis(p % pos.n)
             val y = axis(p / pos.n)
             val stone = pos.stone(p)
             if (stone != 0) {
                 val black = stone == 1
-                paint.color = 0x450f0802
-                canvas.drawCircle(x + .05f * r, y + .11f * r, r, paint)
-                val colors = if (black) intArrayOf(0xff555963.toInt(), 0xff23262b.toInt(), 0xff08090b.toInt())
-                    else intArrayOf(Color.WHITE, 0xfff7f6ed.toInt(), 0xffbdbab0.toInt())
+                if (!guide) {
+                    paint.color = 0x450f0802
+                    canvas.drawCircle(x + .05f * r, y + .11f * r, r, paint)
+                }
+                val colors = when {
+                    guide && black -> intArrayOf(0xff29282a.toInt(), 0xff18181a.toInt(), 0xff141416.toInt())
+                    guide -> intArrayOf(Color.WHITE, 0xfff9f7ef.toInt(), 0xffe5dfd4.toInt())
+                    black -> intArrayOf(0xff555963.toInt(), 0xff23262b.toInt(), 0xff08090b.toInt())
+                    else -> intArrayOf(Color.WHITE, 0xfff7f6ed.toInt(), 0xffbdbab0.toInt())
+                }
                 paint.shader = RadialGradient(x - r * .34f, y - r * .4f, r * 1.46f, colors, null, Shader.TileMode.CLAMP)
                 canvas.drawCircle(x, y, r, paint)
                 paint.shader = null
@@ -125,7 +145,15 @@ class BoardView(context: Context, private val choose: (Int) -> Unit) : View(cont
                 } else if (order != null) {
                     paint.textSize = r * 1.26f
                     canvas.drawText("$order", x, y + r * .42f, paint)
-                } else if (p == last) {
+                } else if (guide && p == last && pending) {
+                    paint.color = purple
+                    paint.style = Paint.Style.STROKE
+                    paint.strokeWidth = s * .075f
+                    canvas.drawCircle(x, y, r + s * .038f, paint)
+                    paint.style = Paint.Style.FILL
+                } else if (guide && p == committed) {
+                    canvas.drawCircle(x, y, s * .11f, paint)
+                } else if (!guide && p == last) {
                     if (pending) paint.color = 0xffee6637.toInt()
                     paint.style = Paint.Style.STROKE
                     paint.strokeWidth = r * .17f
@@ -144,7 +172,50 @@ class BoardView(context: Context, private val choose: (Int) -> Unit) : View(cont
                 paint.style = Paint.Style.FILL
             }
         }
+        if (guide) drawTrajectory(canvas)
         canvas.restore()
+    }
+
+    private fun drawTrajectory(canvas: Canvas) {
+        val s = step
+        val n = pos.n
+        paint.color = 0xb07b40e8.toInt()
+        paint.strokeWidth = s * .06f
+        var from = last
+        for (to in trace) {
+            if (from != PASS && to != PASS && from != to) {
+                val x = axis(from % n)
+                val y = axis(from / n)
+                val dx = axis(to % n) - x
+                val dy = axis(to / n) - y
+                val distance = hypot(dx, dy)
+                val ux = dx / distance
+                val uy = dy / distance
+                val tx = x + dx - ux * s * .29f
+                val ty = y + dy - uy * s * .29f
+                canvas.drawLine(x + ux * s * .25f, y + uy * s * .25f, tx, ty, paint)
+                canvas.drawPath(Path().apply {
+                    moveTo(tx, ty)
+                    lineTo(tx - (ux - uy * .5f) * s * .19f, ty - (uy + ux * .5f) * s * .19f)
+                    lineTo(tx - (ux + uy * .5f) * s * .19f, ty - (uy - ux * .5f) * s * .19f)
+                    close()
+                }, paint)
+            }
+            from = to
+        }
+        trace.forEachIndexed { i, p ->
+            if (p == PASS) return@forEachIndexed
+            val x = axis(p % n)
+            val y = axis(p / n)
+            val black = blackToMove == (i % 2 == 0)
+            paint.color = purple
+            canvas.drawCircle(x, y, s * .3f, paint)
+            paint.color = if (black) 0xff171717.toInt() else 0xfffffdf6.toInt()
+            canvas.drawCircle(x, y, s * .265f, paint)
+            paint.color = if (black) Color.WHITE else Color.BLACK
+            paint.textSize = s * .31f
+            canvas.drawText("${i + 1}", x, y + s * .105f, paint)
+        }
     }
 
     private val pinch = ScaleGestureDetector(context, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {

@@ -12,7 +12,7 @@ if ! grep -q '^OK (' checks/test.txt; then
   tail -8 checks/engine.txt | sed 's/^/::error::/'
   exit 1
 fi
-for name in portrait landscape; do
+for name in portrait landscape trial-01 trial-04; do
   adb exec-out run-as "$pkg" cat "files/$name.png" > "checks/$name.png"
   file "checks/$name.png" | grep 'PNG image data'
 done

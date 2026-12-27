@@ -3,7 +3,9 @@ package io.github.navy2016.yisi
 import android.content.SharedPreferences
 
 class Game(val n: Int, val humanBlack: Boolean, val level: Level, moves: List<Int> = emptyList(),
-           private var dead: Set<Int> = emptySet(), var counted: Boolean = false) {
+           private var dead: Set<Int> = emptySet(), var counted: Boolean = false, resigned: Boolean = false) {
+    var resigned = resigned
+        private set
     var history = moves
         private set
     var cursor = history.size
@@ -15,7 +17,7 @@ class Game(val n: Int, val humanBlack: Boolean, val level: Level, moves: List<In
     val base get() = history.take(cursor)
     val line get() = trial?.let { base + it } ?: base
     val position get() = Position(n, line, if (reviewing || trial != null) emptySet() else dead)
-    val canUndo get() = history.size > if (humanBlack) 0 else 1
+    val canUndo get() = !resigned && history.size > (if (humanBlack) 0 else 1)
     val analyses = android.util.LruCache<List<Int>, Analysis>(100)
     var branch: Variation? = null
     var depth = 0
@@ -37,7 +39,7 @@ class Game(val n: Int, val humanBlack: Boolean, val level: Level, moves: List<In
     }
 
     fun play(p: Int) {
-        check(!reviewing)
+        check(!reviewing && !resigned)
         val next = history + p
         val pos = Position(n, next)
         check(pos.error == null) { pos.error.orEmpty() }
@@ -56,6 +58,11 @@ class Game(val n: Int, val humanBlack: Boolean, val level: Level, moves: List<In
         seek(history.size)
     }
 
+    fun resign() {
+        seek(history.size)
+        resigned = true
+    }
+
     fun toggleDead(p: Int) {
         val chain = position.chain(p)
         if (chain >= 0) dead = if (chain in dead) dead - chain else dead + chain
@@ -64,7 +71,7 @@ class Game(val n: Int, val humanBlack: Boolean, val level: Level, moves: List<In
     fun save(prefs: SharedPreferences) {
         prefs.edit().putInt("size", n).putBoolean("black", humanBlack).putInt("level", level.ordinal)
             .putString("moves", history.joinToString(",")).putString("dead", dead.joinToString(","))
-            .putBoolean("counted", counted).apply()
+            .putBoolean("counted", counted).putBoolean("resigned", resigned).apply()
     }
 
     companion object {
@@ -72,7 +79,7 @@ class Game(val n: Int, val humanBlack: Boolean, val level: Level, moves: List<In
             fun numbers(key: String) = prefs.getString(key, "").orEmpty().split(',').filter { it.isNotEmpty() }.map(String::toInt)
             return Game(prefs.getInt("size", 19), prefs.getBoolean("black", true),
                 Level.entries[prefs.getInt("level", 1)], numbers("moves"), numbers("dead").toSet(),
-                prefs.getBoolean("counted", false))
+                prefs.getBoolean("counted", false), prefs.getBoolean("resigned", false))
         }
     }
 }

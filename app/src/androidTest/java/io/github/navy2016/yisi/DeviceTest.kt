@@ -3,11 +3,13 @@ package io.github.navy2016.yisi
 import android.content.Context
 import android.content.pm.ActivityInfo
 import android.graphics.Bitmap
+import android.graphics.Rect
 import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
+import android.widget.ScrollView
 import android.widget.TextView
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
@@ -42,6 +44,18 @@ class DeviceTest {
         g.toggleDead(1)
         assertEquals(0, g.position.black)
         assertTrue(runCatching { Coach(URL("http://localhost"), "local", "test") }.isFailure)
+
+        val live = Game(9, true, Level.START, listOf(40, 38))
+        assertNull(live.select(33))
+        live.resign()
+        val prefs = context.getSharedPreferences("resign-test", Context.MODE_PRIVATE)
+        live.save(prefs)
+        val restored = Game.restore(prefs)
+        assertTrue(restored.resigned)
+        assertFalse(restored.canUndo)
+        assertEquals(listOf(40, 38), restored.history)
+        assertNull(live.trial)
+        assertTrue(runCatching { restored.play(33) }.isFailure)
     }
 
     @Test fun networksAndSearchBudgets() {
@@ -89,6 +103,78 @@ class DeviceTest {
         assertEquals(landscape, image.width > image.height)
         File(context.filesDir, "$name.png").outputStream().use { assertTrue(image.compress(Bitmap.CompressFormat.PNG, 100, it)) }
         image.recycle()
+    }
+
+    @Test fun landscapeTrialScrollAndSwitch() {
+        val prefs = context.getSharedPreferences("game", Context.MODE_PRIVATE)
+        val opening = listOf(point(9, "E5"), point(9, "C5"))
+        Game(9, true, Level.STUDY, opening).save(prefs)
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { it.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE }
+            await(scenario) { it.first().width > it.first().height }
+            scenario.onActivity { activity ->
+                val board = tree(activity.window.decorView).filterIsInstance<BoardView>().single()
+                val step = (minOf(board.width, board.height) - 4 * activity.resources.displayMetrics.density) / 10.25f
+                val now = SystemClock.uptimeMillis()
+                for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+                    val event = MotionEvent.obtain(now, now + action * 30L, action,
+                        board.width / 2f + 2 * step, board.height / 2f - step, 0)
+                    board.dispatchTouchEvent(event)
+                    event.recycle()
+                }
+            }
+            await(scenario) { views ->
+                views.any { it.contentDescription?.startsWith("变化B") == true } &&
+                    views.any { it is Button && it.text == "确认落子" && it.isEnabled }
+            }
+            assertEquals(opening, Game.restore(prefs).history)
+            fun bounds(view: View) = Rect().also { assertTrue(view.getGlobalVisibleRect(it)) }
+            val fixedBoard = Rect()
+            val fixedConfirm = Rect()
+            var firstTrace = ""
+            var responseScroll: ScrollView? = null
+            scenario.onActivity { activity ->
+                val views = tree(activity.window.decorView)
+                val board = views.filterIsInstance<BoardView>().single()
+                val confirm = views.filterIsInstance<Button>().single { it.text == "确认落子" }
+                fixedBoard.set(bounds(board))
+                fixedConfirm.set(bounds(confirm))
+                firstTrace = board.contentDescription.toString()
+                assertTrue(firstTrace.contains("试走 G6，变化 "))
+                val first = views.single { it.contentDescription?.startsWith("变化A") == true }
+                assertTrue(first.isSelected)
+                assertTrue(first.getGlobalVisibleRect(Rect()))
+                responseScroll = views.filterIsInstance<ScrollView>().single { first in tree(it) }
+                assertEquals(0, checkNotNull(responseScroll).scrollY)
+            }
+            screenshot("trial-01", true)
+            scenario.onActivity { activity ->
+                val views = tree(activity.window.decorView)
+                val second = views.single { it.contentDescription?.startsWith("变化B") == true }
+                val scroll = checkNotNull(responseScroll)
+                scroll.scrollTo(0, second.bottom - scroll.height)
+                assertTrue(scroll.scrollY > 0)
+                assertTrue(second.getGlobalVisibleRect(Rect()))
+                assertEquals(fixedBoard, bounds(views.filterIsInstance<BoardView>().single()))
+                assertEquals(fixedConfirm, bounds(views.filterIsInstance<Button>().single { it.text == "确认落子" }))
+            }
+            screenshot("trial-04", true)
+            scenario.onActivity { activity ->
+                val views = tree(activity.window.decorView)
+                val second = views.single { it.contentDescription?.startsWith("变化B") == true }
+                val scroll = checkNotNull(responseScroll)
+                val offset = scroll.scrollY
+                assertTrue(second.performClick())
+                assertTrue(second.isSelected)
+                assertEquals(offset, scroll.scrollY)
+                assertNotEquals(firstTrace, views.filterIsInstance<BoardView>().single().contentDescription.toString())
+                assertTrue(views.filterIsInstance<Button>().single { it.text == "换走法" }.performClick())
+            }
+            await(scenario) { views -> views.none { it is Button && it.text == "确认落子" } }
+            assertEquals(opening, Game.restore(prefs).history)
+            scenario.onActivity { it.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT }
+            await(scenario) { it.first().height > it.first().width }
+        }
     }
 
     @Test fun tapTrialRotateBranchConfirmAndUndo() {

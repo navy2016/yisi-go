@@ -8,11 +8,14 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
+import android.os.Build
 import android.os.Bundle
 import android.text.InputType
 import android.util.Log
 import android.view.Gravity
 import android.view.View
+import android.view.WindowInsets
+import android.view.WindowInsetsController
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.*
@@ -32,6 +35,9 @@ class MainActivity : Activity() {
     private lateinit var details: LinearLayout
     private lateinit var actions: LinearLayout
     private lateinit var scroll: ScrollView
+    private var guide: TrialPanel? = null
+    private var hidingBars = false
+    private var normalSystemUi = 0
     private var coach: Coach? = null
     private var online: String? = null
     private var failed = false
@@ -70,7 +76,8 @@ class MainActivity : Activity() {
 
     private fun choose(p: Int) {
         val g = game
-        if (g.branch != null) { toast("先退出变化，再选择落点"); return }
+        if (g.resigned && !g.reviewing) { toast("本局已认输，请开始新局"); return }
+        if (g.branch != null && guide == null) { toast("先退出变化，再选择落点"); return }
         if (g.trial == null && g.position.over) {
             if (!g.counted) { g.toggleDead(p); g.save(prefs); render() }
             return
@@ -87,10 +94,10 @@ class MainActivity : Activity() {
         val token = ++revision
         val g = game
         val line = g.line
-        val over = g.position.over
+        val over = g.position.over || (g.resigned && !g.reviewing)
         failed = false
         online = null
-        scroll.scrollTo(0, 0)
+        if (guide == null) scroll.scrollTo(0, 0) else guide?.scrollToTop()
         g.save(prefs)
         val previous = line.dropLast(1)
         val needs = if (over) emptyList() else listOf(previous, line).distinct().filter { g.analyses.get(it) == null }
@@ -173,9 +180,35 @@ class MainActivity : Activity() {
         addView(it, Params(MATCH_PARENT, WRAP_CONTENT).apply { setMargins(dp(2), dp(4), dp(2), dp(4)) })
     }
 
+    private val showGuide get() = wide && game.n == 9 && game.trial != null
+
+    @Suppress("DEPRECATION")
     private fun layout() {
         val config = resources.configuration
         wide = config.orientation == Configuration.ORIENTATION_LANDSCAPE && config.screenWidthDp >= 570
+        if (showGuide != hidingBars) {
+            if (Build.VERSION.SDK_INT >= 30) {
+                window.insetsController?.let {
+                    val bars = WindowInsets.Type.systemBars()
+                    if (showGuide) {
+                        it.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                        it.hide(bars)
+                    } else it.show(bars)
+                }
+            } else {
+                val decor = window.decorView
+                if (showGuide) normalSystemUi = decor.systemUiVisibility
+                decor.systemUiVisibility = if (showGuide) normalSystemUi or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
+                    View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION else normalSystemUi
+            }
+            hidingBars = showGuide
+        }
+        guide = if (showGuide) TrialPanel(this, ::choose) else null
+        guide?.let {
+            board = it.board
+            setContentView(it)
+            return
+        }
         val root = LinearLayout(this).apply {
             orientation = if (wide) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
             val inset = dp(if (wide) 7 else 10)
@@ -184,7 +217,7 @@ class MainActivity : Activity() {
         val shell = FrameLayout(this).apply { fitsSystemWindows = true }
         shell.addView(root)
         controls = column()
-        board = BoardView(this, ::choose)
+        board = BoardView(this, false, ::choose)
         actions = column()
         details = column()
         scroll = ScrollView(this).apply { addView(details); isVerticalScrollBarEnabled = false }
@@ -208,6 +241,8 @@ class MainActivity : Activity() {
 
     private fun render() {
         val g = game
+        if ((guide != null) != showGuide) layout()
+        guide?.let { renderGuide(it); return }
         val pos = g.position
         val line = g.line
         val n = g.n
@@ -223,12 +258,13 @@ class MainActivity : Activity() {
             render()
             return
         }
-        board.display(shown, last, trial != null, sequence.mapIndexed { i, p -> p to i + 1 }.toMap())
+        board.display(shown, last, trial != null, sequence)
         controls.removeAllViews(); actions.removeAllViews(); details.removeAllViews()
         val status = when {
             branch != null -> "变化 ${g.depth} / ${branch.pv.size}"
             trial != null -> "试走 · ${label(n, trial)}"
             g.reviewing -> "复盘 · 第 ${g.cursor} 手"
+            g.resigned -> "终局 · 你已认输"
             pos.over -> if (g.counted) "终局" else "核对死活"
             !g.humanTurn -> "对方思考中"
             else -> "你执${if (g.humanBlack) "黑" else "白"} · 第 ${g.cursor + 1} 手"
@@ -260,8 +296,8 @@ class MainActivity : Activity() {
                 tools.button("回实战", primary = true) { seek(g.history.size) }
             } else {
                 tools.button("悔棋", g.canUndo) { g.undo(); update() }
-                if (!pos.over) tools.button("停一手", g.humanTurn) { choose(PASS) }
-                else tools.button(if (g.counted) "重数" else "确认", primary = true) {
+                if (!pos.over && !g.resigned) tools.button("停一手", g.humanTurn) { choose(PASS) }
+                else if (!g.resigned) tools.button(if (g.counted) "重数" else "确认", primary = true) {
                     g.counted = !g.counted; g.save(prefs); render()
                 }
             }
@@ -277,12 +313,16 @@ class MainActivity : Activity() {
             if (!g.reviewing) row.button(if (trial == PASS) "确认停着" else "确认落子",
                 !thinking && !failed, primary = true) { g.play(trial); update() }
         }
-        if (wide && trial == null && branch == null && !pos.over) {
+        if (wide && trial == null && branch == null && !pos.over && !g.resigned) {
             controls.text("  双指缩放 · 长按复位", 12, muted)
         }
         if (failed) {
             details.card().text("本地引擎没有完成搜索。棋局已保留，请重试。", 14, orange)
             details.row().button("重试分析", primary = true) { update() }
+            return
+        }
+        if (g.resigned && !g.reviewing) {
+            details.card(ink).text(if (g.humanBlack) "黑方认输 · 白胜" else "白方认输 · 黑胜", 20, Color.WHITE, true)
             return
         }
         if (pos.over) {
@@ -342,6 +382,33 @@ class MainActivity : Activity() {
             }
         }
         details.text("  KataGo · ${g.level.model.substringBefore('.')}   /   中国数子法 · 贴 $KOMI 目", 12, muted)
+    }
+
+    private fun renderGuide(panel: TrialPanel) {
+        val g = game
+        val trial = checkNotNull(g.trial)
+        val line = g.line
+        val before = g.analyses.get(g.base)
+        val current = g.analyses.get(line)
+        val position = g.position
+        val options = current?.lines.orEmpty().filter { option ->
+            option.pv.isNotEmpty() && Position(g.n, line + option.pv.take(4)).error == null
+        }.take(3)
+        val selected = g.branch?.takeIf { it in options } ?: options.firstOrNull()
+        fun showTrace(option: Variation?) = panel.board.display(position, trial, true, option?.pv.orEmpty().take(4),
+            line.size % 2 == 0, g.base.lastOrNull() ?: PASS)
+        showTrace(selected)
+        panel.render(g, before, current, options, selected, thinking, failed, online,
+            pass = { choose(PASS) },
+            cancel = { seek(g.cursor) },
+            resign = {
+                AlertDialog.Builder(this).setTitle("确认认输？").setMessage("认输将结束本局，棋谱会保留。")
+                    .setNegativeButton("取消", null).setPositiveButton("认输") { _, _ -> g.resign(); update() }.show()
+            },
+            select = { g.branch = it; g.depth = minOf(it.pv.size, 4); showTrace(it) },
+            confirm = { g.play(trial); update() },
+            explain = { if (before != null && current != null) explain(review(g.n, line, before, current), current) },
+            retry = ::update)
     }
 
     private fun newGame() {
